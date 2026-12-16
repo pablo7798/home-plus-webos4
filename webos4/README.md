@@ -28,7 +28,9 @@ Install it as upstream says (`appInstallService/dev/install`), then
   `URLSearchParams`...), regenerator-runtime, and the Node APIs 0.12 lacks:
   `Buffer.from/alloc`, `url.URL`/`url.URLSearchParams`, `fs.constants`, `fs.mkdtempSync`,
   `fs.readFileSync`/`writeFileSync`/`appendFileSync` on a file descriptor ("path must be a string"),
-  `crypto.timingSafeEqual`, `process.geteuid`.
+  `crypto.timingSafeEqual`, `process.geteuid`, iterable Buffers (blank QR codes),
+  `dgram` `socket.send(msg, port, address)` (Jellyfin discovery).
+- `'latin1'` is written as `'binary'` (the same encoding; 0.12 knows only that name).
 - **service.js**: webos-service's idle exit is turned off. On 0.12 the service's first start (~8 s on the
   50UK6950) outlasts the library's 5 s idle timer before the keepAlive activity is granted, so it exited
   before answering anything ("Setting Up Home+" forever).
@@ -39,5 +41,3 @@ Install it as upstream says (`appInstallService/dev/install`), then
   The Home button takeover through the compositor's key filters is a different route and may work.
 - `com.webos.service.systemUIManager`: no Control Center over other apps.
 - `com.webos.service.capture`: no glass blur from the video, no screenshots that way.
-- Node 0.12's TLS root store is from 2015: HTTPS to services with newer certificate chains
-  (Stremio, Trakt, TMDB, YouTube) may fail.
