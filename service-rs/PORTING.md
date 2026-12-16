@@ -34,15 +34,23 @@ Active when `HOMEPLUS_PREVIEW` is set:
 - Test package `com.github.pbalazaar.homeplus.rstest` (`webos4/dist/rstest.ipk`): port 47899, log
   `/tmp/homeplus-rstest.log`, beside the real Home+.
 
-## Modules (JS -> Rust), status
-| JS | Rust | Status |
-|---|---|---|
-| log, tmp | log.rs, tmp.rs | done |
-| luna (webos-service) | luna/ | done, works on the TV |
-| lang | lang.rs (+ error.rs) | done |
-| net | net.rs | done |
-| qr, png | qr.rs, png.rs | done |
-| boot-history, home-chooser | boot_history.rs, home_chooser.rs | done |
-| keyfilter, reload-guard | keyfilter.rs, reload_guard.rs | done |
-| default-home (+guard) | default_home.rs | status/preflight/startup ported; enabling refused (no systemprofile on webOS 4), no guard |
-(rest: see below as they land)
+## Status (2026-12-16)
+Every module is ported. Upstream's suite on Windows (Node 20): JS service 460 pass / 54 fail; Rust service 459 pass /
+55 fail. The failures but one are the same tests (symlinks need privileges on Windows); the one only Rust fails is
+"recommendation artwork: larger images load on demand", left out on purpose (below).
+
+On the TV (50UK6950, webOS 4.4.3): installed with `webos4/repack-rust.py`; starts in ~0.1 s (Node 0.12: ~8 s),
+2.7-5.5 MB resident (Node: 50 MB); the launcher, the Home button, Home+ after an app quits, all work.
+
+## Left out, on purpose (webOS 4 can't use them)
+- default-home.js's recovery guard and enabling the Default Home App: webOS 4 has no systemprofile, so it's never
+  available; its status says why, as upstream's does. Startup (Open Home+ at Startup) is ported, and in this fork it
+  needs no Default Home App (`home.rs`: `startup_on`).
+- The Control Center over other apps' video frames (capture service): webOS 4 has no systemUIManager nor capture
+  service. Opening it is tried, as upstream does, and falls back to LG's.
+- recommendations.js's larger backdrops per CDN and artwork-fallback.js: webOS 4 has no getAllContents.
+
+## Differences from the JS that a test showed
+- The keys page has its own small HTTP server (`minihttp.rs`): tiny_http keeps listening on Windows once dropped.
+- Pictures are streamed chunked, written by hand (`api.rs`: `Tee`); one cut short ends with a chunk that can't be
+  read, so the launcher drops it at once (tiny_http holds the connection open for a next request).

@@ -141,8 +141,8 @@ fn trim_images() {
     });
 }
 
-/// A picture, from the cache, else from its server (redirects followed only to another web server).
-fn fetch_picture(url: &str, started: u64) -> Result<(String, Vec<u8>), u16> {
+/// A picture's server answering: its body to stream, and its type. Err: the status to answer with instead.
+fn fetch_picture(url: &str, started: u64) -> Result<(String, crate::net::Resp), u16> {
     let mut u = match picture_url(url, None, true) {
         Some(u) => u,
         None => {
@@ -155,11 +155,11 @@ fn fetch_picture(url: &str, started: u64) -> Result<(String, Vec<u8>), u16> {
         if left == 0 {
             return Err(502);
         }
-        let req = crate::net::Req::new("GET", &u).timeout_ms(image_timeout().min(left)).kind(crate::net::Kind::Get).off_tv();
+        let req = crate::net::Req::new("GET", &u).timeout_ms(image_timeout().min(left)).kind(crate::net::Kind::Get).off_tv().streaming();
         let resp = crate::net::send(req).map_err(|_| 502u16)?;
         if (300..400).contains(&resp.status) && depth < 4 {
-            if let Some(loc) = resp.header("location") {
-                match picture_url(loc, Some(&u), false) {
+            if let Some(loc) = resp.header("location").map(str::to_string) {
+                match picture_url(&loc, Some(&u), false) {
                     Some(next) => {
                         u = next;
                         continue;
@@ -178,13 +178,92 @@ fn fetch_picture(url: &str, started: u64) -> Result<(String, Vec<u8>), u16> {
             return Err(502);
         }
         let kind = resp.header("content-type").unwrap_or("image/jpeg").to_string();
-        let data = resp.bytes(IMAGE_MAX_BYTES + 1).map_err(|_| 502u16)?;
-        if data.len() > IMAGE_MAX_BYTES {
-            return Err(502);
-        }
-        return Ok((kind, data));
+        return Ok((kind, resp));
     }
     Err(502)
+}
+
+/// The picture on its way: what comes is passed on and, with a cache, written beside it, kept once it's whole. Past
+/// its deadline, too big, or cut short by its server, it ends in an error (the launcher's copy is cut short too) and
+/// what came of it goes. The launcher hanging up (it's dropped): with a cache, the download goes on into it; without,
+/// it stops.
+struct Tee {
+    up: Box<dyn Read + Send>,
+    file: Option<(std::fs::File, std::path::PathBuf, std::path::PathBuf)>,
+    deadline: u64,
+    got: usize,
+    over: bool,
+}
+
+impl Tee {
+    fn step(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if crate::util::now_ms() >= self.deadline {
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "took too long"));
+        }
+        let n = self.up.read(buf)?;
+        self.got += n;
+        if self.got > IMAGE_MAX_BYTES {
+            return Err(std::io::Error::new(std::io::ErrorKind::Other, "too big"));
+        }
+        if let Some((f, _, _)) = self.file.as_mut() {
+            use std::io::Write;
+            f.write_all(&buf[..n])?;
+        }
+        Ok(n)
+    }
+    fn finish(&mut self, whole: bool) {
+        self.over = true;
+        if let Some((f, part, keep)) = self.file.take() {
+            drop(f);
+            if whole && std::fs::rename(&part, &keep).is_ok() {
+                trim_images();
+            } else {
+                let _ = std::fs::remove_file(&part);
+            }
+        }
+    }
+}
+
+impl Read for Tee {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.over {
+            return Ok(0);
+        }
+        match self.step(buf) {
+            Ok(0) => {
+                self.finish(true);
+                Ok(0)
+            }
+            Ok(n) => Ok(n),
+            Err(e) => {
+                self.finish(false);
+                Err(e)
+            }
+        }
+    }
+}
+
+impl Drop for Tee {
+    fn drop(&mut self) {
+        if self.over {
+            return;
+        }
+        if self.file.is_none() {
+            return; /* (no cache: the download stops with the launcher's) */
+        }
+        // the launcher hung up: it still comes into the cache, there the next time it's on show
+        let mut rest = Tee { up: std::mem::replace(&mut self.up, Box::new(std::io::empty())), file: self.file.take(), deadline: self.deadline, got: self.got, over: false };
+        self.over = true;
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 16384];
+            loop {
+                match rest.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+        });
+    }
 }
 
 fn send_image(req: tiny_http::Request, key: &str, url: &str, fallback: &str) {
@@ -209,16 +288,43 @@ fn send_image(req: tiny_http::Request, key: &str, url: &str, fallback: &str) {
             }
         }
         match fetch_picture(u, started) {
-            Ok((kind, data)) => {
-                if let Some(f) = file {
-                    let part = format!("{}.{}.part", f.display(), crate::util::now_ms());
-                    if std::fs::write(&part, &data).is_ok() && std::fs::rename(&part, &f).is_ok() {
-                        trim_images();
-                    } else {
-                        let _ = std::fs::remove_file(&part);
+            Ok((kind, resp)) => {
+                static PARTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                let cache = file.and_then(|f| {
+                    let part = std::path::PathBuf::from(format!("{}.{}.part", f.display(), PARTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1));
+                    std::fs::File::create(&part).ok().map(|fh| (fh, part, f))
+                });
+                let mut tee = Tee { up: resp.body, file: cache, deadline: started + image_deadline(), got: 0, over: false };
+                // written here, chunked: cut short, the connection is let go at once, and the launcher sees it wasn't whole
+                let mut w = req.into_writer();
+                use std::io::Write;
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nCache-Control: max-age=86400\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
+                if w.write_all(head.as_bytes()).and_then(|_| w.flush()).is_err() {
+                    return; /* (the launcher went: the Tee carries on into the cache, or stops) */
+                }
+                let mut buf = vec![0u8; 16384];
+                loop {
+                    match tee.read(&mut buf) {
+                        Ok(0) => {
+                            let _ = w.write_all(b"0\r\n\r\n").and_then(|_| w.flush());
+                            break;
+                        }
+                        Ok(n) => {
+                            let ok = w.write_all(format!("{n:x}\r\n").as_bytes()).and_then(|_| w.write_all(&buf[..n])).and_then(|_| w.write_all(b"\r\n")).and_then(|_| w.flush());
+                            if ok.is_err() {
+                                break; /* (hung up: dropping the Tee keeps it coming into the cache) */
+                            }
+                        }
+                        Err(_) => {
+                            // cut short: a chunk that can't be read ends it for the launcher at once (the connection
+                            // itself stays tiny_http's, which would hold it open for its next request)
+                            let _ = w.write_all(b"\r\nx\r\n").and_then(|_| w.flush());
+                            break;
+                        }
                     }
                 }
-                return send_bytes(req, 200, &kind, data, "max-age=86400");
+                drop(w);
+                return;
             }
             Err(code) => last = code,
         }

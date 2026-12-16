@@ -28,11 +28,13 @@ pub struct Req {
     pub kind: Kind,
     /// refuse a host whose address is this TV's own (`lookupOffTV`)
     pub off_tv: bool,
+    /// a body that streams: `timeout` is for connecting and for each read, not for the whole request
+    pub streaming: bool,
 }
 
 impl Req {
     pub fn new(method: &str, url: &str) -> Req {
-        Req { method: method.into(), url: url.into(), headers: vec![], body: None, timeout: Duration::from_secs(10), kind: Kind::Request, off_tv: false }
+        Req { method: method.into(), url: url.into(), headers: vec![], body: None, timeout: Duration::from_secs(10), kind: Kind::Request, off_tv: false, streaming: false }
     }
     pub fn header(mut self, k: &str, v: &str) -> Req {
         self.headers.push((k.into(), v.into()));
@@ -48,6 +50,10 @@ impl Req {
     }
     pub fn kind(mut self, k: Kind) -> Req {
         self.kind = k;
+        self
+    }
+    pub fn streaming(mut self) -> Req {
+        self.streaming = true;
         self
     }
     pub fn off_tv(mut self) -> Req {
@@ -131,6 +137,9 @@ pub fn host_of(url: &str) -> String {
 struct OffTv;
 impl ureq::Resolver for OffTv {
     fn resolve(&self, netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
+        if let Ok(a) = netloc.parse::<SocketAddr>() {
+            return Ok(vec![a]); /* an address as it's written: pictureURL has looked at it (only a name is looked up) */
+        }
         let addrs: Vec<SocketAddr> = netloc.to_socket_addrs()?.collect();
         if addrs.iter().any(|a| on_this_tv(&a.ip().to_string())) {
             return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "refused: an address on this TV"));
@@ -150,7 +159,8 @@ pub fn send(req: Req) -> Res<Resp> {
             return through_bridge(&b, req);
         }
     }
-    let mut agent = ureq::AgentBuilder::new().timeout(req.timeout).redirects(0).user_agent("HomePlus (webOS)");
+    let mut agent = ureq::AgentBuilder::new().redirects(0).user_agent("HomePlus (webOS)");
+    agent = if req.streaming { agent.timeout_connect(req.timeout).timeout_read(req.timeout) } else { agent.timeout(req.timeout) };
     if req.off_tv {
         agent = agent.resolver(OffTv);
     }

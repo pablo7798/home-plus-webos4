@@ -155,7 +155,14 @@ fn show(s: &mut State, version: &str) {
 }
 
 fn check() {
-    let go = with(|s| {
+    if check_begin() {
+        std::thread::spawn(check_run);
+    }
+}
+
+/// The check marked as under way: false if one is already.
+fn check_begin() -> bool {
+    with(|s| {
         if s.checking {
             return false;
         }
@@ -164,11 +171,11 @@ fn check() {
         s.view.insert("phase".into(), Value::from("checking"));
         s.view.insert("message".into(), Value::from("Checking releases"));
         true
-    });
-    if !go {
-        return;
-    }
-    std::thread::spawn(|| {
+    })
+}
+
+fn check_run() {
+    {
         match fetch_release() {
             Ok(v) => {
                 with(|s| {
@@ -199,7 +206,7 @@ fn check() {
             }
         }
         with(|s| s.checking = false);
-    });
+    }
 }
 
 pub fn init() {
@@ -227,8 +234,12 @@ pub fn act(body: &Value) -> Res<Value> {
             Ok(state())
         }
         Some("check") => {
-            check();
-            Ok(state())
+            let go = check_begin();
+            let st = state(); /* (as the JS answered: the check under way) */
+            if go {
+                std::thread::spawn(check_run);
+            }
+            Ok(st)
         }
         Some("keep") => {
             let cand = with(|s| s.candidate.clone());

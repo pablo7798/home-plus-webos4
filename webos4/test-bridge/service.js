@@ -107,6 +107,7 @@ function start() {
     HOMEPLUS_LUNA_BRIDGE: '127.0.0.1:' + lunaServer.address().port,
     HOMEPLUS_PREVIEW_HTTPS_BRIDGE: 'http://127.0.0.1:' + httpsBridge.address().port,
     HOMEPLUS_PREVIEW_ASSETS: path.resolve(process.argv[2] || '.'),
+    HOMEPLUS_SERVICE_DIR: process.env.HOMEPLUS_SERVICE_DIR || path.join(__dirname, '..', '..', 'service'), /* (its key scripts: the binds name them there) */
     HOMEPLUS_SERVICE_ID: pkg.name
   });
   const child = spawn(bin, [], { env, stdio: ['ignore', 'inherit', 'inherit'] });

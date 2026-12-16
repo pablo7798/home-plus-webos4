@@ -49,6 +49,9 @@ pub fn app_dir() -> PathBuf {
 
 /// The folder the binary is in (usr/palm/services/<name>/ on the TV).
 pub fn service_dir() -> PathBuf {
+    if let Some(d) = crate::util::env("HOMEPLUS_SERVICE_DIR") {
+        return d.into(); /* (tests: upstream's service folder, whose scripts the binds name) */
+    }
     std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_else(|| ".".into())
 }
 

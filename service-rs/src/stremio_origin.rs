@@ -171,12 +171,12 @@ fn read_loop(c: Arc<Conn>, mut sock: TcpStream, mut buf: Vec<u8>) {
 }
 
 /// A connection to the receiver, upgraded to a WebSocket; None if nothing answers.
-fn open() -> Option<Arc<Conn>> {
+fn open(within_ms: u64) -> Option<Arc<Conn>> {
     let (host, port) = receiver();
     let key = base64::engine::general_purpose::STANDARD.encode(crate::util::random_bytes(16));
     let accept = base64::engine::general_purpose::STANDARD.encode(sha1_smol::Sha1::from(format!("{key}{GUID}")).digest().bytes());
     let addr = std::net::ToSocketAddrs::to_socket_addrs(&(host.as_str(), port)).ok()?.next()?;
-    let mut sock = TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(3000)).ok()?;
+    let mut sock = TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(within_ms.clamp(50, 3000))).ok()?;
     let _ = sock.set_nodelay(true);
     let _ = sock.set_read_timeout(Some(std::time::Duration::from_millis(3000)));
     sock.write_all(format!("GET / HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").as_bytes()).ok()?;
@@ -218,7 +218,7 @@ fn reach(wanted: &dyn Fn() -> bool) -> Option<Arc<Conn>> {
         if let Some(l) = S.lock().unwrap().link.clone().filter(|l| l.open.load(Ordering::SeqCst)) {
             return Some(l);
         }
-        if let Some(c) = open() {
+        if let Some(c) = open(until.saturating_sub(crate::util::now_ms()).max(50)) {
             S.lock().unwrap().link = Some(c.clone());
             return Some(c);
         }

@@ -1,5 +1,24 @@
 # Home+ for webOS 4 (Node 0.12)
 
+**Two builds.** The Rust one is the one to use: the service rewritten in Rust (`service-rs/`), a native webOS
+service. On an LG 50UK6950 it starts in ~0.1 s and holds ~3-5 MB, where Node 0.12 takes ~8 s and 50 MB. The
+Node one (below) is the service as upstream wrote it, translated for Node 0.12.
+
+```sh
+# Rust (needs Rust, cargo-zigbuild and zig: pip install ziglang)
+rustup target add armv7-unknown-linux-gnueabi
+cd service-rs && cargo zigbuild --release --target armv7-unknown-linux-gnueabi.2.17 && cd ..
+python webos4/repack-rust.py webos4/upstream/homeplus_0.29.0.ipk \
+  service-rs/target/armv7-unknown-linux-gnueabi/release/homeplus-service webos4/dist/homeplus_rust.ipk
+# upstream's tests against it (Windows or Linux):
+cd service-rs && cargo build && cd ..
+HOMEPLUS_RUST_SERVICE=$PWD/service-rs/target/debug/homeplus-service node --test test/*.test.js
+```
+
+See `service-rs/PORTING.md` for what's ported and what webOS 4 can't use.
+
+## The Node build
+
 Upstream Home+ needs webOS 5 or later: its service is modern JavaScript, and webOS 4 ships Node.js 0.12.2.
 This folder rebuilds the service for Node 0.12 and repacks the upstream release around it. The launcher
 (native, SDL2), the QML and the boot script are kept byte for byte.
