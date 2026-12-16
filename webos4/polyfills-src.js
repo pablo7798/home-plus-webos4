@@ -66,6 +66,27 @@ if (!global.__homeplusPolyfilled) {
   fs.writeFileSync = function (f, data, o) { return isFd(f) ? writeFd(f, data, o) : origWrite.apply(fs, arguments); };
   fs.appendFileSync = function (f, data, o) { return isFd(f) ? writeFd(f, data, o) : origAppend.apply(fs, arguments); };
 
+  // A Buffer is iterable (Node 4+: it's a Uint8Array there); 0.12's isn't, so for...of and spread over one
+  // threw "Invalid attempt to iterate non-iterable instance" (the QR codes)
+  if (typeof Symbol === 'function' && Symbol.iterator && !B.prototype[Symbol.iterator]) {
+    var values = Array.prototype.values || Array.prototype[Symbol.iterator];
+    B.prototype[Symbol.iterator] = values;
+    if (!B.prototype.values) B.prototype.values = values;
+    if (!B.prototype.keys) B.prototype.keys = Array.prototype.keys;
+    if (!B.prototype.entries) B.prototype.entries = Array.prototype.entries;
+  }
+
+  // dgram's socket.send(msg, port, address[, cb]) (Node 5.7+): 0.12 wants (buf, offset, length, port, address)
+  var dgram = require('dgram');
+  var origSend = dgram.Socket.prototype.send;
+  dgram.Socket.prototype.send = function (msg, a, b, c, d, e) {
+    if (typeof a === 'number' && typeof b === 'string' && (c === undefined || typeof c === 'function')) {
+      var buf = B.isBuffer(msg) ? msg : new B(String(msg));
+      return origSend.call(this, buf, 0, buf.length, a, b, c);
+    }
+    return origSend.apply(this, arguments);
+  };
+
   // process.geteuid (Node 2+)
   if (typeof process.geteuid !== 'function' && typeof process.getuid === 'function') process.geteuid = process.getuid;
 

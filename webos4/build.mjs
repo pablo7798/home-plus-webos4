@@ -5,7 +5,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.join(here, '..', 'service'), out = path.join(here, 'build', 'service');
 fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
 await esbuild.build({ entryPoints: [path.join(here, 'polyfills-src.js')], bundle: true, platform: 'node',
-  format: 'cjs', target: 'es5', outfile: path.join(out, 'polyfills.js'), external: ['url', 'crypto', 'fs', 'constants'], logLevel: 'warning' });
+  format: 'cjs', target: 'es5', outfile: path.join(out, 'polyfills.js'), external: ['url', 'crypto', 'fs', 'constants', 'dgram'], logLevel: 'warning' });
 // esbuild may leave let/const/arrows from its helpers: run Babel over the bundle too
 const opts = { babelrc: false, configFile: false, sourceType: 'script', compact: false, comments: true,
   presets: [['@babel/preset-env', { targets: { node: '0.12' }, modules: false, useBuiltIns: false }]] };
@@ -19,6 +19,8 @@ for (const f of fs.readdirSync(src)) {
     const pre = "require('./polyfills.js');\n";
     const m = code.match(/^(#!.*\n)?((?:\s*\/\*[\s\S]*?\*\/|\s*\/\/.*\n)*\s*(['"])use strict\3;\n)?/);
     code = m[0] + pre + code.slice(m[0].length);
+    // 'latin1' is Node 6.4+; 'binary' is the same encoding, and 0.12 knows it
+    code = code.replace(/(['"])latin1\1/g, "'binary'");
     if (f === 'service.js') {
       // webos-service 0.12's idle timer starts with the Service, 5 s; the first start here (polyfills, old V8)
       // can outlast it before the keepAlive activity's reply arrives, and the service exits. It's meant to stay up.
