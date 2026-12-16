@@ -139,7 +139,7 @@ async function startService(dir, env = {}) {
 async function launch(dir, env, logFile) {
   const port = env.HOMEPLUS_PORT ? Number(env.HOMEPLUS_PORT) : await freePort();
   const front = env.HOMEPLUS_PREVIEW_FOREGROUND;
-  const args = [path.join(ROOT, 'tools/native-preview/harness.js'), dir, path.join(ROOT, 'service')];
+  const args = [path.join(ROOT, 'tools/native-preview/harness.js'), dir, path.join(ROOT, process.env.HOMEPLUS_RUST_SERVICE ? 'webos4/test-bridge' : 'service')]; /* (webOS 4 fork: the Rust service, through its bridge) */
   if (env.HOMEPLUS_PREVIEW_DEFAULT_HOME) args.unshift('-r', guardShellFixture(dir));
   const child = spawn(process.env.HOMEPLUS_SERVICE_NODE || process.execPath,
     args, {
