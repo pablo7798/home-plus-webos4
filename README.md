@@ -4,6 +4,17 @@
 
 # Home+
 
+> [!IMPORTANT]
+> **This is a fork of [pbalazaar/home-plus](https://github.com/pbalazaar/home-plus) for webOS 4 (LG TVs from 2018).**
+> Upstream Home+ needs webOS 5 or later, because webOS 4's Node.js (0.12) can't run its service. This fork
+> rebuilds that service for Node 0.12 and repacks the upstream release around it, the launcher unchanged.
+> It's been tried on an LG 50UK6950PLB (webOS 4.4.3).
+>
+> How to build it, what it changes and what webOS 4 can't do (Default Home App, the Control Center over other
+> apps, the sleep timer, app recommendations): **[webos4/README.md](webos4/README.md)**.
+> The rest of this page is upstream's README, as it is: its links, badges and requirements are upstream's.
+> For webOS 5 and later, use upstream's Home+.
+
 [![Latest release](https://img.shields.io/github/v/release/pbalazaar/home-plus)](https://github.com/pbalazaar/home-plus/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/pbalazaar/home-plus/ci.yml?branch=main&label=CI)](https://github.com/pbalazaar/home-plus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/pbalazaar/home-plus)](LICENSE)
