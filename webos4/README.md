@@ -35,9 +35,15 @@ Install it as upstream says (`appInstallService/dev/install`), then
   50UK6950) outlasts the library's 5 s idle timer before the keepAlive activity is granted, so it exited
   before answering anything ("Setting Up Home+" forever).
 
+- **Open Home+ at Startup** works by itself: upstream opens Home+ at power-on and on wake only with the
+  Default Home App on too, which webOS 4 can't have. Patched in `default-home.js` and `service.js` at build
+  time (`PATCHES` in `build.mjs`; the build stops if upstream's code moved).
+
 ## What webOS 4 doesn't have
 
 - `com.webos.service.systemprofile`: no **Default Home App** (Home+ says the TV doesn't support it).
   The Home button takeover through the compositor's key filters is a different route and may work.
 - `com.webos.service.systemUIManager`: no Control Center over other apps.
 - `com.webos.service.capture`: no glass blur from the video, no screenshots that way.
+- `com.webos.service.tvReservationAgent`: no sleep timer in the Control Center.
+- `applicationmanager/getAllContents`: no app recommendations rows ("Recommended on YouTube").
