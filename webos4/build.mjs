@@ -11,10 +11,30 @@ const opts = { babelrc: false, configFile: false, sourceType: 'script', compact:
   presets: [['@babel/preset-env', { targets: { node: '0.12' }, modules: false, useBuiltIns: false }]] };
 const poly = path.join(out, 'polyfills.js');
 fs.writeFileSync(poly, babel.transformSync(fs.readFileSync(poly, 'utf8'), opts).code);
+// webOS 4 has no default Home app (no com.webos.service.systemprofile), and upstream ties opening Home+ at
+// power-on and on wake to it. Here "Open Home+ at Startup" is enough by itself. Each patch must apply as
+// many times as given, or the build stops: upstream's code moved, look again.
+const PATCHES = {
+  'default-home.js': [
+    ['if (cfg.defaultHomeEnabled !== true || cfg.startupEnabled !== true) return false;', 'if (cfg.startupEnabled !== true) return false;', 1],
+    ['fresh.defaultHomeEnabled === true && fresh.startupEnabled === true;', 'fresh.startupEnabled === true;', 1],
+    ['if (!id && readConfig().defaultHomeEnabled === true && await powerOnHome()) {', 'if (!id && await powerOnHome()) {', 1],
+    ['readyBlank = !id && cfg.defaultHomeEnabled === true && cfg.startupEnabled === true;', 'readyBlank = !id && cfg.startupEnabled === true;', 1],
+  ],
+  'service.js': [
+    ['cfg.defaultHomeEnabled === true && cfg.startupEnabled === true', 'cfg.startupEnabled === true', 3],
+  ],
+};
 for (const f of fs.readdirSync(src)) {
   const s = path.join(src, f), d = path.join(out, f);
   if (f.endsWith('.js')) {
-    let code = babel.transformSync(fs.readFileSync(s, 'utf8'), { ...opts, filename: f }).code;
+    let source = fs.readFileSync(s, 'utf8');
+    for (const [from, to, times] of PATCHES[f] || []) {
+      const n = source.split(from).length - 1;
+      if (n !== times) throw new Error(`${f}: patch found ${n} times, wanted ${times}: ${from}`);
+      source = source.split(from).join(to);
+    }
+    let code = babel.transformSync(source, { ...opts, filename: f }).code;
     // polyfills first, after a shebang / 'use strict' if there is one
     const pre = "require('./polyfills.js');\n";
     const m = code.match(/^(#!.*\n)?((?:\s*\/\*[\s\S]*?\*\/|\s*\/\/.*\n)*\s*(['"])use strict\3;\n)?/);
